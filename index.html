@@ -830,8 +830,14 @@ $("rest").onchange = () => { pickedNew = $("rest").value === NEW; $("newRestWrap
 const chosenRestaurant = () => ($("rest").value === NEW ? $("newRest").value.trim() : $("rest").value);
 
 /* ---------- saved history ---------- */
+function tellHiddenOnce(n) {   // said one time only; the choice is remembered on this device
+  let seen = false; try { seen = localStorage.getItem("hiddenNoticeSeen") === "1"; } catch { /* storage may be blocked */ }
+  if (seen) return;
+  try { localStorage.setItem("hiddenNoticeSeen", "1"); } catch { /* then it may repeat; nothing breaks */ }
+  alert(`The saved history is very large, so ${n} of the oldest automatic prices are left out of this view (nothing was deleted). This message will not show again.`);
+}
 async function loadHistory() {
-  try { const h = await api("history", { action: "read" }); history = h.rows; rebuildLearned(); if (h.hidden) alert(`The saved history is very large, so ${h.hidden} of the oldest automatic prices are left out of this view (nothing was deleted).`); }
+  try { const h = await api("history", { action: "read" }); history = h.rows; rebuildLearned(); if (h.hidden) tellHiddenOnce(h.hidden); }
   catch (e) { setStatus("Could not load saved prices: " + e.message, "err"); }
   if (isRestaurantView() && !restaurantsSaved().includes(view)) view = "add";
   renderTabs(); fillRestaurantSelect(); showView();
