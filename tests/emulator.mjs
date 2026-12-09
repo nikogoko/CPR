@@ -27,7 +27,7 @@ export async function fakeFetch(urlText, opts = {}) {
       }
       const cols = u.searchParams.get("select") === "id" ? "id" : "*";
       if (method === "DELETE") return reply(200, (await pool.query(`delete from history_rows ${where.length ? "where " + where.join(" and ") : ""} returning id`, vals)).rows);
-      const order = u.searchParams.get("order") === "id.desc" ? "order by id desc" : "order by id asc", limit = u.searchParams.get("limit") ? `limit ${Number(u.searchParams.get("limit"))}` : "";
+      const order = u.searchParams.get("order") === "id.desc" ? "order by id desc" : "order by id asc", limit = u.searchParams.get("limit") ? `limit ${Math.min(1000, Number(u.searchParams.get("limit")))}` : "limit 1000";
       const rows = (await pool.query(`select ${cols} from history_rows ${where.length ? "where " + where.join(" and ") : ""} ${order} ${limit}`, vals)).rows;
       return reply(200, rows.map((r) => ({ ...r, id: Number(r.id), ...(r.sale_price !== undefined ? { sale_price: Number(r.sale_price), regular_price: r.regular_price === null ? null : Number(r.regular_price) } : {}) })));
     }

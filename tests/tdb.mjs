@@ -93,5 +93,15 @@ ck("a missing table says to run the setup code", /setup is missing/.test(status.
 globalThis.__priceTrackerDbFetch = async () => { throw new Error("getaddrinfo ENOTFOUND"); };
 [st, out] = await call(H, { action: "readPage", after: 0 });
 ck("no network says it could not reach the database", st === 502 && /Could not reach the database/.test(out.error));
+
+// 8. Supabase answers at most 1000 rows per request, however many are asked for (the real cause of "only one restaurant shows")
+globalThis.__priceTrackerDbFetch = fakeFetch; process.env.SUPABASE_SERVICE_KEY = "svc";
+await pool.query("truncate history_rows restart identity");
+await pool.query("insert into history_rows (restaurant_key, restaurant, platform, item, size, sale_price, date) select 'k'||(i%3), 'R'||(i%3), 'Wolt', 'Item '||i, 'S', 5, '2026-11-01' from generate_series(1,2600) i");
+const big = []; let aft = 0, reqs = 0;
+for (;;) { const [s, o] = await call(H, { action: "readPage", after: aft, limit: 4000 }); big.push(...o.rows); reqs++; if (o.next === null) break; aft = o.next; if (reqs > 20) break; }
+ck("2600 rows arrive in full although the database answers 1000 at a time (3 restaurants)", big.length === 2600 && new Set(big.map((r) => r.restaurant)).size === 3);
+const [, ex2] = await call(Ex, {}); const wb2 = new ExcelJS.Workbook(); await wb2.xlsx.load(Buffer.from(ex2.base64, "base64"));
+ck("the Excel export also gets all 2600 rows", wb2.getWorksheet("All data").rowCount - 1 === 2600);
 console.log("   sample of requests sent:", log.slice(0, 3).join(" | "));
 await pool.end(); process.exit(bad ? 1 : 0);
