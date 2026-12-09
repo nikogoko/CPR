@@ -32,8 +32,17 @@ Push this project to your repository (node_modules is ignored automatically).
 - To add another delivery app later, add its name to lib/platforms.js and to PLATFORMS in index.html.
 - Rows you have read but not saved are kept on the server, so every device that logs in sees them.
 
+## Moving the saved prices to a database (Supabase)  -- needed once the history gets long
+The old storage (Netlify files) cannot hold a very long history: the page starts hiding the oldest automatic prices. A Supabase database has no such limit.
+1. supabase.com -> sign in -> New project (free plan; pick any name and a database password; choose a region near you, e.g. Frankfurt). Wait until it is ready.
+2. In the project: SQL Editor -> New query -> paste the whole of `supabase/setup.sql` -> Run. ("Success. No rows returned" is right.)
+3. Project Settings -> API: copy the **Project URL** and the **service_role** secret key (NOT the anon key; the service key is secret, never put it in the page or the repo).
+4. Netlify -> Site configuration -> Environment variables (Functions scope; make the key "secret"): add `SUPABASE_URL` = the Project URL and `SUPABASE_SERVICE_KEY` = the service_role key. Then trigger a deploy (about 15 credits).
+5. Open the site -> Settings -> "Where the saved prices are kept": it should say "Saved in the Supabase database". Press **Copy my saved prices to the database** once (it is safe to press again; the old storage is not touched).
+Until step 4 is done the site keeps using the old storage and nothing changes. A free Supabase project is paused after a week without any use; the hourly automatic fetch counts as use, but if it is switched off for a long time, open the Supabase dashboard and press "Restore".
+
 ## Where the data lives
-Everything (history and pending rows) is stored in Netlify Blobs, inside your Netlify site.
+Prices: in the Supabase database once it is set up (above), otherwise in Netlify Blobs. Everything else (settings, links, pending rows, Face ID keys, automatic-fetch progress) is always in Netlify Blobs, inside your Netlify site.
 Deleting the Netlify site deletes the data, so press "Download Excel" now and then as a backup.
 
 Locally, use `netlify dev` (not a plain file server) so functions and Blobs work.

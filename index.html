@@ -113,6 +113,7 @@
   .grid .note { font-size: .8rem; font-weight: 600; color: var(--offer); margin-top: 2px; }
   .chg { margin-left: 8px; font-size: .85rem; font-weight: 700; white-space: nowrap; }
   .chg.up { color: var(--up); } .chg.down { color: var(--down); }
+  .chg.mine.up { color: var(--down); } .chg.mine.down { color: var(--up); }   /* your own restaurant: rising is red, dropping is green */
   .pop { display: inline-block; margin-top: 5px; padding: 2px 9px; border-radius: 999px; background: var(--cheese); color: var(--ink); font-size: .72rem; font-weight: 700; letter-spacing: .03em; }
   .pop.new { background: #2f6b3a; color: #fff; }
   .pop.age { background: #7f1d1d; color: #fff; }
@@ -364,6 +365,7 @@
         <label>From <input type="date" id="lnFrom"></label>
         <label>To <input type="date" id="lnTo"></label>
         <button class="secondary small" id="lnAllTime" type="button">All time</button>
+        <label class="tick"><input type="checkbox" id="lnShared"> Only dishes other restaurants also sell</label>
       </div>
       <div class="pick" id="lnOthers"></div>
       <p id="lnEmpty" class="muted" hidden></p>
@@ -415,8 +417,14 @@
     </div>
     <div class="row" id="setDays"></div>
     <p id="autoInfo" class="muted"></p>
+    <h3>Where the saved prices are kept</h3>
+    <p class="muted" id="dbInfo">Checking…</p>
+    <p><button class="secondary small" id="dbCopy" hidden>Copy my saved prices to the database</button> <span id="dbMsg" class="muted"></span></p>
     <h3>Restaurants</h3>
     <div class="row">
+      <label>My restaurant
+        <select id="setMine"></select>
+      </label>
       <label>A restaurant opens on
         <select id="setApp"><option value="auto">the app with the newest prices</option></select>
       </label>
@@ -599,14 +607,20 @@ function applySettings(st) {
   SAME_SIZE = Object.fromEntries(st.sameSizes.filter((n) => n !== st.normalSize).map((n) => [n, st.normalSize]));
   SMALL_WORDS = st.smallWords; NORMAL_WORDS = st.normalWords;
   applyWordGroups(st.wordGroups);
-  IGNORE_WORDS = new Set((st.ignoreWords || []).map((w) => String(w).toLowerCase())); LEARN_BILINGUAL = st.learnBilingual !== false; SET_GV = st.wordGroupsVersion || 0; MATCH_LEVEL = st.matchLevel || "careful";
+  IGNORE_WORDS = new Set((st.ignoreWords || []).map((w) => String(w).toLowerCase())); MY_RESTAURANT = st.myRestaurant || ""; LEARN_BILINGUAL = st.learnBilingual !== false; SET_GV = st.wordGroupsVersion || 0; MATCH_LEVEL = st.matchLevel || "careful";
   rebuildLearned();
   defaultApp = st.defaultApp || "auto"; chosenPlatform = {};
   if (isRestaurantView() && !$("app").hidden) renderRestaurant();
   cmp.den = st.percentBase; if ($("cmpDen")) $("cmpDen").value = cmp.den;
   if (typeof renderCompare === "function" && linksLoaded) renderCompare();
 }
+function fillMine(value) {   // the list of restaurants is only known once the history has loaded, so this runs again when Settings opens
+  const sel = $("setMine"); sel.innerHTML = ""; addOption(sel, "", "Gennaro (default)");
+  [...new Set(history.map((r) => r.restaurant))].sort((a, b) => a.localeCompare(b)).forEach((n) => { if (key(n) !== "gennaro") addOption(sel, n, n); });
+  sel.value = [...sel.options].some((o) => o.value === value) ? value : "";
+}
 function fillSettings(st) {
+  fillMine(st.myRestaurant || "");
   $("setLimit").value = st.limit; $("setNormalSize").value = st.normalSize; $("setSame").value = st.sameSizes.join(", ");
   $("setNormalWords").value = st.normalWords.join(", "); $("setSmallSize").value = st.smallSize;
   $("setSmallWords").value = st.smallWords.join(", "); $("setPercent").value = st.percentBase; $("setApp").value = st.defaultApp || "auto";
@@ -616,11 +630,35 @@ function fillSettings(st) {
 }
 async function loadSettings() { try { const { settings } = await api("settings", { action: "load" }); applySettings(settings); fillSettings(settings); } catch {} }
 function openSettings() {
-  inSettings = true; $("setMsg").textContent = "";
+  inSettings = true; $("setMsg").textContent = ""; fillMine(MY_RESTAURANT); refreshDbInfo();
   document.querySelector(".topbar").hidden = true;
-  ["addView", "restView", "compareView"].forEach((id) => { $(id).hidden = true; });
+  ["addView", "restView", "compareView", "lineView"].forEach((id) => { $(id).hidden = true; });
   $("settingsCard").hidden = false; window.scrollTo(0, 0);
 }
+let dbOld = [];
+async function refreshDbInfo() {   // says where the prices live and, when the database is ready, offers to copy the old ones over
+  const info = $("dbInfo"), btn = $("dbCopy"); btn.hidden = true; info.textContent = "Checking…";
+  try {
+    const s = await api("migratehistory", { action: "status" }); dbOld = s.oldRestaurants || [];
+    if (!s.dbConfigured) info.textContent = `Saved in the old storage (Netlify files). It cannot hold a very long history (${s.oldRows} prices saved there now). To move to the Supabase database, add SUPABASE_URL and SUPABASE_SERVICE_KEY in Netlify and redeploy (steps are in SETUP.md).`;
+    else if (!s.dbWorks) info.textContent = "The database is connected but not working yet: " + s.dbError;
+    else { info.textContent = "Saved in the Supabase database." + (s.oldRows ? ` ${s.oldRows} prices are still in the old storage; copy them over once (it is safe to press again; nothing is deleted from the old storage).` : " Nothing is left to copy."); btn.hidden = !s.oldRows; }
+  } catch (e) { info.textContent = "Could not check: " + e.message; }
+}
+$("dbCopy").onclick = async () => {
+  const btn = $("dbCopy"), msg = $("dbMsg"), mySession = session; btn.disabled = true; let copied = 0;
+  try {
+    for (const r of dbOld) for (let offset = 0; offset !== null; ) {
+      if (mySession !== session) return;
+      msg.textContent = `Copying ${r.name}… (${copied} new prices so far)`;
+      const out = await api("migratehistory", { action: "copy", key: r.key, offset });
+      copied += out.copied; offset = out.next;
+    }
+    msg.textContent = `Done: ${copied} prices copied (those already there were left alone).`;
+    await loadHistory();
+  } catch (e) { msg.textContent = "Stopped: " + e.message + " (press the button again to continue)"; }
+  btn.disabled = false;
+};
 function closeSettings() {   // back to the Add tab
   inSettings = false; $("settingsCard").hidden = true;
   document.querySelector(".topbar").hidden = false;
@@ -639,7 +677,7 @@ async function sendSettings(body, okText) {
 }
 $("setSave").onclick = () => sendSettings({ action: "save", settings: {
   limit: $("setLimit").value, normalSize: $("setNormalSize").value.trim(), sameSizes: csv($("setSame").value),
-  normalWords: csv($("setNormalWords").value), smallSize: $("setSmallSize").value.trim(), smallWords: csv($("setSmallWords").value), percentBase: $("setPercent").value, defaultApp: $("setApp").value, schedule: readSchedule(), wordGroups: textToGroups($("setGroups").value), keepAutomaticDays: Number($("setKeep").value), wordGroupsVersion: SET_GV, learnBilingual: $("setLearn").checked, matchLevel: $("setMatch").value, ignoreWords: csv($("setIgnore").value)
+  normalWords: csv($("setNormalWords").value), smallSize: $("setSmallSize").value.trim(), smallWords: csv($("setSmallWords").value), percentBase: $("setPercent").value, defaultApp: $("setApp").value, schedule: readSchedule(), wordGroups: textToGroups($("setGroups").value), keepAutomaticDays: Number($("setKeep").value), myRestaurant: $("setMine").value, wordGroupsVersion: SET_GV, learnBilingual: $("setLearn").checked, matchLevel: $("setMatch").value, ignoreWords: csv($("setIgnore").value)
 } }, "Saved.");
 $("setReset").onclick = () => { if (confirm("Put every setting back to its default?")) sendSettings({ action: "reset" }, "Back to the defaults."); };
 
@@ -837,7 +875,16 @@ function tellHiddenOnce(n) {   // said one time only; the choice is remembered o
   alert(`The saved history is very large, so ${n} of the oldest automatic prices are left out of this view (nothing was deleted). This message will not show again.`);
 }
 async function loadHistory() {
-  try { const h = await api("history", { action: "read" }); history = h.rows; rebuildLearned(); if (h.hidden) tellHiddenOnce(h.hidden); }
+  try {
+    const all = []; let after = 0, hidden = 0;
+    for (let guardN = 0; guardN < 200; guardN++) {   // a page at a time, so a big history never hits the answer size limit
+      const h = await api("history", { action: "readPage", after, limit: 4000 });
+      all.push(...h.rows); hidden = h.hidden || hidden;
+      if (h.next === undefined || h.next === null) break;   // no "next" at all = an older server that sent everything at once
+      after = h.next;
+    }
+    history = all; rebuildLearned(); if (hidden) tellHiddenOnce(hidden);
+  }
   catch (e) { setStatus("Could not load saved prices: " + e.message, "err"); }
   if (isRestaurantView() && !restaurantsSaved().includes(view)) view = "add";
   renderTabs(); fillRestaurantSelect(); showView();
@@ -881,7 +928,7 @@ function renderOneHeadline(grid, rows, before) {
     const old = before.get(r.item + "\u0000" + r.size), diff = old ? numOf(r.sale_price) - numOf(old.sale_price) : 0;
     if (Math.abs(diff) >= 0.005) {
       const c = document.createElement("span");
-      c.className = "chg " + (diff > 0 ? "up" : "down");
+      c.className = "chg " + (diff > 0 ? "up" : "down") + (isMine(view) ? " mine" : "");
       c.textContent = (diff > 0 ? "▲ " : "▼ ") + Math.abs(diff).toFixed(2) + "₾";
       c.title = `was ${money(old.sale_price)} on ${niceDate(old.date)}`;
       priceCell.appendChild(c);
@@ -920,6 +967,7 @@ function renderRestaurant() {
   const dates = [...new Set(mine.map((r) => r.date))].sort(byDate).reverse();   // newest first
   const empty = !dates.length;
   $("dateRow").hidden = $("gridWrap").hidden = $("legend").hidden = empty;
+  { const m = isMine(view) ? " mine" : ""; $("legend").innerHTML = `<span class="chg up${m}">▲</span> price went up, <span class="chg down${m}">▼</span> price went down, compared with the last earlier date this dish was recorded under the same category.` + (m ? " (Your own restaurant: a rise is red, a drop is green.)" : ""); }
   $("platEmpty").hidden = !empty;
   $("platEmpty").textContent = `No ${platformLabel(plat)} prices saved yet for ${name}.`;
   if (empty) { refreshDownloadScopes(); return; }
@@ -968,7 +1016,7 @@ function renderRestaurant() {
       const old = before.get(p + "\u0000" + s), diff = old ? numOf(r.sale_price) - numOf(old.sale_price) : 0;
       if (Math.abs(diff) >= 0.005) {
         const c = document.createElement("span");
-        c.className = "chg " + (diff > 0 ? "up" : "down");
+        c.className = "chg " + (diff > 0 ? "up" : "down") + (isMine(view) ? " mine" : "");
         c.textContent = (diff > 0 ? "▲ " : "▼ ") + Math.abs(diff).toFixed(2) + "₾";
         c.title = `was ${money(old.sale_price)} on ${niceDate(old.date)}`;
         td.appendChild(c);
@@ -1268,7 +1316,9 @@ function labelParts(label) {   // the parts of a label that says one thing in se
 }
 // What the page has learned from your own data: every bilingual label tells that its parts mean the same, so
 // "სასმელები / drinks" teaches that "drinks" and სასმელები are one thing (a union-find over the keys). Switched on or off in Settings.
-let SET_GV = 0;
+let SET_GV = 0, MY_RESTAURANT = "";
+const isMine = (name) => key(name) === key(MY_RESTAURANT || "Gennaro");   // your own restaurant: a price going UP is bad news (red), going DOWN is good news (green)
+const myName = (names) => names.find(isMine);
 let LEARNED = new Map(), LEARNED_SCRIPTS = new Map(), LEARN_BILINGUAL = true, IGNORE_WORDS = new Set(), MATCH_LEVEL = "careful";   // MATCH_LEVEL: off | careful | generous
 function rootOf(k) {
   let r = k; while (LEARNED.has(r)) r = LEARNED.get(r);
@@ -1507,7 +1557,7 @@ function renderCompare() {
   if (names.length < 2) { names.forEach((n) => addOption($("cmpRef"), n, n)); return stop("Save prices for at least two restaurants to compare them."); }
 
   // Your restaurant (Gennaro if there is one), the app, the headline.
-  if (!names.includes(cmp.ref)) cmp.ref = names.find((n) => key(n) === "gennaro") || names[0];
+  if (!names.includes(cmp.ref)) cmp.ref = myName(names) || names[0];
   names.forEach((n) => addOption($("cmpRef"), n, n)); $("cmpRef").value = cmp.ref;
   const plats = PLATFORMS.filter((p) => history.some((r) => r.restaurant === cmp.ref && (r.platform || "") === p));
   if (!plats.length) return stop(`No saved prices for ${cmp.ref} on Glovo or Wolt yet.`);
@@ -1928,7 +1978,7 @@ function saveLink(comp, row, target) {
 
 
 /* ---------- Compare line: one dish, its price over time ---------- */
-const ln = { ref: "", platform: "", cat: "", item: "", basis: "original", others: null, from: "", to: "" };   // others: Set of restaurants switched off
+const ln = { ref: "", platform: "", cat: "", item: "", basis: "original", others: null, from: "", to: "", onlyShared: true };   // others: Set of restaurants switched off
 const timeOf = (d) => { const t = String(d); const v = t.length > 10 ? Date.parse(t.slice(0, 10) + "T" + t.slice(11, 13) + ":00:00") : Date.parse(t + "T23:59:00"); return Number.isFinite(v) ? v : NaN; };
 function linePrice(r) { const sale = numOf(r.sale_price), original = numOf(r.regular_price); return ln.basis === "original" && Number.isFinite(original) ? original : sale; }
 function renderLine() {
@@ -1938,14 +1988,19 @@ function renderLine() {
   const empty = (msg) => { $("lnEmpty").hidden = false; $("lnEmpty").textContent = msg; $("lnChart").innerHTML = ""; $("lnLegend").innerHTML = ""; $("lnOthers").innerHTML = ""; };
   const names = [...new Set(history.map((r) => r.restaurant))].sort((a, b) => a.localeCompare(b));
   if (!names.length) { fill($("lnRef"), [], ""); return empty("No saved prices yet."); }
-  ln.ref = fill($("lnRef"), names.map((n) => [n, n]), ln.ref || names.find((n) => key(n) === "gennaro") || names[0]);
+  ln.ref = fill($("lnRef"), names.map((n) => [n, n]), ln.ref || myName(names) || names[0]);
   const plats = PLATFORMS.filter((p) => history.some((r) => r.restaurant === ln.ref && (r.platform || "") === p));
   if (!plats.length) { fill($("lnPlat"), [], ""); return empty(`No saved prices for ${ln.ref} on Glovo or Wolt yet.`); }
   ln.platform = fill($("lnPlat"), plats.map((p) => [p, p]), ln.platform);
   const mine = history.filter((r) => r.restaurant === ln.ref && (r.platform || "") === ln.platform);
-  const cats = [...new Set(mine.map((r) => r.size))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  // Only dishes that another restaurant on this app also sells (same name and size), unless the box is unticked.
+  const sold = new Set(); history.forEach((r) => { if (r.restaurant !== ln.ref && (r.platform || "") === ln.platform) sold.add(nameKey(r.item) + "|" + sizeKey(r.size)); });
+  const shared = (r) => !ln.onlyShared || sold.has(nameKey(r.item) + "|" + sizeKey(r.size));
+  $("lnShared").checked = ln.onlyShared;
+  const cats = [...new Set(mine.filter(shared).map((r) => r.size))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (!cats.length) { fill($("lnCat"), [], ""); fill($("lnItem"), [], ""); return empty(ln.onlyShared ? "No dish of yours is sold by another restaurant on this app yet. Untick the box above to see all your dishes." : "No items."); }
   ln.cat = fill($("lnCat"), cats.map((c) => [c, c]), ln.cat);
-  const items = [...new Set(mine.filter((r) => r.size === ln.cat).map((r) => r.item))].sort((a, b) => a.localeCompare(b));
+  const items = [...new Set(mine.filter((r) => r.size === ln.cat && shared(r)).map((r) => r.item))].sort((a, b) => a.localeCompare(b));
   ln.item = fill($("lnItem"), items.map((i) => [i, i]), ln.item);
   const seg = $("lnBasis"); seg.innerHTML = "";
   [["original", "Original price"], ["sale", "Promo price"]].forEach(([v, t]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.className = ln.basis === v ? "active" : ""; b.onclick = () => { ln.basis = v; renderLine(); }; seg.appendChild(b); });
@@ -2020,6 +2075,7 @@ let lnResizeTimer = 0, lnWidth = 0;
 window.addEventListener("resize", () => { clearTimeout(lnResizeTimer); lnResizeTimer = setTimeout(() => { if (view === LINE && !inSettings && $("lnChart").clientWidth !== lnWidth) { lnWidth = $("lnChart").clientWidth; renderLine(); } }, 150); });   // turning the phone redraws the chart to fit
 $("lnFrom").onchange = () => { ln.from = $("lnFrom").value; renderLine(); };
 $("lnTo").onchange = () => { ln.to = $("lnTo").value; renderLine(); };
+$("lnShared").onchange = () => { ln.onlyShared = $("lnShared").checked; ln.cat = ""; ln.item = ""; renderLine(); };
 $("lnAllTime").onclick = () => { ln.from = ln.to = ""; renderLine(); };
 ["lnRef", "lnPlat", "lnCat", "lnItem"].forEach((id) => { $(id).onchange = () => { const v = $(id).value; if (id === "lnRef") { ln.ref = v; ln.platform = ""; ln.cat = ""; ln.item = ""; ln.others = null; } else if (id === "lnPlat") { ln.platform = v; ln.cat = ""; ln.item = ""; } else if (id === "lnCat") { ln.cat = v; ln.item = ""; } else ln.item = v; renderLine(); }; });
 
