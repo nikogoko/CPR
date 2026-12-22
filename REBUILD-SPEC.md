@@ -57,7 +57,7 @@ Look: a **pizzeria feel**: cream paper background, tomato-red accents, brown "cr
 **A row:** `{ restaurant, platform: "Glovo"|"Wolt"|"" , item, size, sale_price (number), regular_price (number or ""), notes, popular, isNew, age18 (booleans), date, auto? }`.
 - `size` = the **category text** exactly as shown in the app (e.g. "ნეაპოლიტანური პიცა 33სმ"); very old rows hold "33 cm". `platform ""` = entries saved before platforms existed (shown as "No platform").
 - `date` is a **saved day string**: `YYYY-MM-DD HH:00` (an automatic fetch: the scheduled Tbilisi hour; or a manual save with no date picked: the hour of the save on the device) or a plain `YYYY-MM-DD` (when the owner picks a past date by hand). Minutes are never stored. **A plain date sorts as the END of its day** (after timed entries of the same day): page `dkey(d) = d.length>10 ? d : d+" 24:00"`; server `lib/snapshot.mjs`.
-- `auto: true` marks rows made by the automatic fetch. **Only those**, when older than `keepAutomaticDays` (default 30), are deleted (`lib/prune.mjs`, run at the end of an automatic run). Hand-saved rows are never deleted.
+- `auto: true` marks rows made by the automatic fetch. Nothing is deleted any more. `keepAutomaticDays` (7–3650, default 365; shown in Settings as "Show the last N days of saved prices") limits only what `history` `readPage` returns: rows from the last N days plus the newest saved day of every restaurant + app (`lib/window.mjs`; in database mode the filter runs in the query).
 - **Saving merges**: same restaurant + platform + date + size (category) + item (case-insensitive) replaces the earlier row; the first spelling of the restaurant name is kept. The automatic fetch **never overwrites** a row that was saved by hand.
 - **Price validation (`num`)**: "28,00" = 28; "1,234.50" and "1.234,50" = 1234.5; "1,234" = 1234; rejects minus signs, ranges ("28-30"), exponents ("1e5"), values ≥ 100000. Sale price required; regular optional. Max 500 rows per save; text fields cut at 200 characters.
 
@@ -112,7 +112,7 @@ Controls: Your restaurant, App, Category, **Item**, Prices (Original|Promo pills
 - **Sizes**: normal size (33), sizes that count as normal ("30, 35"), words meaning normal/small, small size (20).
 - **Compare**: percent base; **My restaurant** (dropdown of existing restaurants; "Gennaro (default)"); matching level (do not match typos / carefully [default] / generously); words to ignore in names; **Words that mean the same** (one group per line, comma separated; defaults in `lib/settings-rules.mjs`, ~88 groups); learn from two-language labels (tick, default on).
 - **Restaurants**: "A restaurant opens on" (automatic / Glovo / Wolt); **Restaurant addresses** (Wolt/Glovo page per restaurant, saved via `sources`).
-- **Automatic fetching**: on/off, one or two hours a day (Tbilisi time, ≥ 3 hours apart, also across midnight), weekdays; **Keep automatic prices for N days** (7–365, default 30); live progress (pages done, items, errors, last wake-up).
+- **Automatic fetching**: on/off, one or two hours a day (Tbilisi time, ≥ 3 hours apart, also across midnight), weekdays; **Show the last N days of saved prices** (7–3650, default 365); live progress (pages done, items, errors, last wake-up).
 - Save/Reset, with plain-English validation messages.
 The defaults object lives in `lib/settings-rules.mjs` (`DEFAULTS`, `validate`, `loadSettings`, `WORD_GROUPS_VERSION = 2`, `withNewBuiltInGroups`).
 

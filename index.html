@@ -431,7 +431,7 @@
     </div>
     <h3>Compare</h3>
     <div class="row">
-      <label>Keep automatic prices for <input type="number" id="setKeep" min="7" max="365" style="width:5em"> days (prices you save by hand are never removed)</label>
+      <label>Show the last <input type="number" id="setKeep" min="7" max="3650" style="width:5em"> days of saved prices (nothing is deleted; every restaurant always shows its newest day)</label>
       <label class="tick"><input type="checkbox" id="setLearn"> Learn from labels written in two languages, like "სასმელები / drinks"</label>
     </div>
     <div class="row">
@@ -625,7 +625,7 @@ function fillSettings(st) {
   $("setNormalWords").value = st.normalWords.join(", "); $("setSmallSize").value = st.smallSize;
   $("setSmallWords").value = st.smallWords.join(", "); $("setPercent").value = st.percentBase; $("setApp").value = st.defaultApp || "auto";
   $("setGroups").value = groupsToText(st.wordGroups);
-  $("setKeep").value = st.keepAutomaticDays || 30; $("setLearn").checked = st.learnBilingual !== false; $("setMatch").value = st.matchLevel || "careful"; $("setIgnore").value = (st.ignoreWords || []).join(", ");
+  $("setKeep").value = st.keepAutomaticDays || 365; $("setLearn").checked = st.learnBilingual !== false; $("setMatch").value = st.matchLevel || "careful"; $("setIgnore").value = (st.ignoreWords || []).join(", ");
   fillSchedule(st.schedule || { enabled: false, hours: [6], days: [1, 2, 3, 4, 5, 6, 7] });
 }
 async function loadSettings() { try { const { settings } = await api("settings", { action: "load" }); applySettings(settings); fillSettings(settings); } catch {} }

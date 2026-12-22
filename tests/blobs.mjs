@@ -12,4 +12,14 @@ let [s, o] = await call(St, { action: "save", settings: { myRestaurant: "Domino"
 ck("settings: myRestaurant saved", s === 200 && o.settings.myRestaurant === "Domino");
 [s, o] = await call(St, { action: "save", settings: { myRestaurant: "x".repeat(101) } });
 ck("settings: a 101-letter name refused", s === 400);
+
+// "Show the last N days" (old storage): nothing deleted; each restaurant + app keeps its newest day
+const dAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+mem.clear();
+await call(Sv, { rows: [R({ date: dAgo(2), item: "New" }), R({ date: dAgo(60), item: "Old" }), R({ restaurant: "Ghost", date: dAgo(400), item: "Ghost dish" }), R({ restaurant: "Ghost", date: dAgo(420), item: "Ghost older" })] });
+await call(St, { action: "save", settings: { keepAutomaticDays: 30 } });
+const win = async () => { const [, o] = await call(H, { action: "readPage", after: 0, limit: 100 }); return o.rows.map((r) => r.item).sort().join(","); };
+ck("old storage, 30 days: last 30 days + newest day of each restaurant", await win() === "Ghost dish,New");
+await call(St, { action: "save", settings: { keepAutomaticDays: 90 } });
+ck("old storage, 90 days adds the older day", await win() === "Ghost dish,New,Old");
 process.exit(bad ? 1 : 0);

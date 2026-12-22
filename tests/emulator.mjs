@@ -19,15 +19,24 @@ export async function fakeFetch(urlText, opts = {}) {
       return reply(404, { message: "Could not find the function " + fn });
     }
     if (path === "history_rows") {
-      const where = [], vals = [];
+      const where = [], vals = [], push = (v, cast = "") => { vals.push(v); return `$${vals.length}${cast}`; };
+      const unq = (t) => decodeURIComponent(t).replace(/^"(.*)"$/s, "$1").replace(/\\(["\\])/g, "$1");
       for (const [k, v] of u.searchParams) {
         if (["select", "order", "limit"].includes(k)) continue;
-        const m = /^(eq|gt)\.(.*)$/.exec(v); if (!m) throw new Error("emulator: unsupported filter " + k + "=" + v);
-        vals.push(m[2]); where.push(`${k} ${m[1] === "eq" ? "=" : ">"} $${vals.length}${k === "id" ? "::bigint" : ""}`);
+        if (k === "and") {   // and=(or(restaurant_key.neq."x",platform.neq."y"),or(...))
+          for (const grp of v.matchAll(/or\(([^()]*)\)/g)) {
+            const parts = [...grp[1].matchAll(/(\w+)\.neq\.("(?:[^"\\]|\\.)*")/g)].map((m) => `${m[1]} <> ${push(unq(m[2]))}`);
+            where.push("(" + parts.join(" or ") + ")");
+          }
+          continue;
+        }
+        const m = /^(eq|gt|gte|lt)\.(.*)$/s.exec(v); if (!m) throw new Error("emulator: unsupported filter " + k + "=" + v);
+        const op = { eq: "=", gt: ">", gte: ">=", lt: "<" }[m[1]];
+        where.push(`${k} ${op} ${push(m[2].startsWith('"') ? unq(m[2]) : m[2], k === "id" ? "::bigint" : "")}`);
       }
-      const cols = u.searchParams.get("select") === "id" ? "id" : "*";
+      const sel = u.searchParams.get("select"), cols = sel === "id" ? "id" : /^[a-z_,]+$/.test(sel) && sel !== "*" ? sel : "*";
       if (method === "DELETE") return reply(200, (await pool.query(`delete from history_rows ${where.length ? "where " + where.join(" and ") : ""} returning id`, vals)).rows);
-      const order = u.searchParams.get("order") === "id.desc" ? "order by id desc" : "order by id asc", limit = u.searchParams.get("limit") ? `limit ${Math.min(1000, Number(u.searchParams.get("limit")))}` : "limit 1000";
+      const order = { "id.desc": "order by id desc", "date.desc": "order by date desc" }[u.searchParams.get("order")] || "order by id asc", limit = u.searchParams.get("limit") ? `limit ${Math.min(1000, Number(u.searchParams.get("limit")))}` : "limit 1000";
       const rows = (await pool.query(`select ${cols} from history_rows ${where.length ? "where " + where.join(" and ") : ""} ${order} ${limit}`, vals)).rows;
       return reply(200, rows.map((r) => ({ ...r, id: Number(r.id), ...(r.sale_price !== undefined ? { sale_price: Number(r.sale_price), regular_price: r.regular_price === null ? null : Number(r.regular_price) } : {}) })));
     }

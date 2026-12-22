@@ -3,6 +3,8 @@
 import { guard, json, readBody } from "../../lib/http.mjs";
 import { isValidSnapshot } from "../../lib/snapshot.mjs";
 import { openStore, historyKey, readAllHistory } from "../../lib/store.mjs";
+import { loadSettings } from "../../lib/settings-rules.mjs";
+import { cutoffDate, windowRows } from "../../lib/window.mjs";
 import { dbOn, dbReadPage, dbDeleteDate, dbHasRestaurant, DbError } from "../../lib/history-db.mjs";
 
 const flatten = (records) => records.flatMap((rec) => rec.rows.map((r) => ({ ...r, platform: r.platform || "", restaurant: rec.name })));
@@ -33,12 +35,13 @@ export default async (req) => {
 
     if (action === "readPage") {   // { rows, next }: ask again with after = next until next is null
       const n = Math.max(1, Math.min(10000, Number(limit) || 5000));
-      if (dbOn()) return json(200, await dbReadPage(after, n));
-      const all = flatten(await readAllHistory(store)), a = Math.max(0, Number(after) || 0);   // old storage: the position in the list stands in for the id
+      const cutoff = cutoffDate((await loadSettings(store)).keepAutomaticDays);   // "Show the last N days" in Settings
+      if (dbOn()) return json(200, await dbReadPage(after, n, cutoff));
+      const all = windowRows(flatten(await readAllHistory(store)), cutoff), a = Math.max(0, Number(after) || 0);   // old storage: the position in the list stands in for the id
       return json(200, { rows: all.slice(a, a + n), next: a + n < all.length ? a + n : null });
     }
 
-    const rows = flatten(await readAllHistory(store));
+    const rows = windowRows(flatten(await readAllHistory(store)), cutoffDate((await loadSettings(store)).keepAutomaticDays));
     // A reply may not be bigger than about 6 MB. If it would be, the oldest automatic rows are left out of this view (nothing is deleted).
     const LIMIT = 4_800_000;
     let size = JSON.stringify(rows).length, hidden = 0, out = rows;

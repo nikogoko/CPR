@@ -104,4 +104,27 @@ ck("2600 rows arrive in full although the database answers 1000 at a time (3 res
 const [, ex2] = await call(Ex, {}); const wb2 = new ExcelJS.Workbook(); await wb2.xlsx.load(Buffer.from(ex2.base64, "base64"));
 ck("the Excel export also gets all 2600 rows", wb2.getWorksheet("All data").rowCount - 1 === 2600);
 console.log("   sample of requests sent:", log.slice(0, 3).join(" | "));
+
+// 9. "Show the last N days": nothing is deleted; every restaurant + app still shows its newest day
+const dAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+await pool.query("truncate history_rows restart identity");
+await call(Sv, { rows: [
+  R({ date: dAgo(2) + " 10:00", item: "New A" }), R({ date: dAgo(50), item: "Mid A" }), R({ date: dAgo(120), item: "Old A" }),
+  R({ platform: "Glovo", date: dAgo(200), item: "Glovo only old" }), R({ platform: "Glovo", date: dAgo(200), item: "Glovo only old 2", sale_price: 9 }), R({ platform: "Glovo", date: dAgo(300), item: "Glovo older still" }),
+  R({ restaurant: "Ghost Cafe", date: dAgo(500), item: "Ghost dish" }), R({ restaurant: "Ghost Cafe", date: dAgo(520), item: "Ghost older" })
+] });
+const readAll = async () => { const got = []; let a = 0; for (let i = 0; i < 30; i++) { const [s, o] = await call(H, { action: "readPage", after: a, limit: 4000 }); got.push(...o.rows); if (o.next === null) break; a = o.next; } return got; };
+mem.set("settings", { keepAutomaticDays: 30 });
+let w = (await readAll()).map((r) => r.item).sort();
+ck("30 days: the last 30 days + each restaurant/app's newest day only", JSON.stringify(w) === JSON.stringify(["Ghost dish", "Glovo only old", "Glovo only old 2", "New A"].sort()));
+mem.set("settings", { keepAutomaticDays: 90 });
+w = (await readAll()).map((r) => r.item);
+ck("90 days adds the 50-days-ago day", w.includes("Mid A") && !w.includes("Old A") && w.includes("Ghost dish"));
+mem.set("settings", { keepAutomaticDays: 365 });
+w = (await readAll()).map((r) => r.item);
+ck("365 days shows everything within a year (+ the Ghost cafe's newest day)", w.includes("Old A") && w.includes("Glovo older still") && w.includes("Ghost dish") && !w.includes("Ghost older"));
+ck("nothing was deleted from the database", (await pool.query("select count(*) from history_rows")).rows[0].count === "8");
+mem.delete("settings");
+const [, oldRead] = await call(H, { action: "read" });
+ck("the old all-at-once read follows the same window", oldRead.rows.length === 7);
 await pool.end(); process.exit(bad ? 1 : 0);
