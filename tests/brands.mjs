@@ -45,21 +45,21 @@ ck("Compare on Lime starts from Lime", ref === "Lime");
 ck("Compare on Lime lists only cake restaurants", !/Gennaro|Luna/.test(await p.textContent("#compareView")));
 // saving prices while on the Lime tab files a NEW restaurant under Lime
 await p.click('#tabs button:has-text("Add")');
-await p.selectOption("#rest", "__new"); await p.fill("#newRest", "Antre"); await p.selectOption("#platform", "Wolt");
+await p.selectOption("#rest", "__new"); await p.fill("#newRest", "Entree"); await p.selectOption("#platform", "Wolt");
 await p.route("**/.netlify/functions/extract", (r) => r.fulfill({ json: { items: [{ item: "Napoleon", size: "Cakes", sale_price: "25", regular_price: "", notes: "", popular: false, isNew: false, age18: false }], unreadable: 0 } }));
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 await p.setInputFiles("#files", [{ name: "a.png", mimeType: "image/png", buffer: PNG }]); await p.click("#readBtn");
 await p.waitForFunction(() => document.querySelectorAll("#rows tr").length >= 1, null, { timeout: 10000 });
 await p.click("#saveBtn"); await p.waitForFunction(() => /Saved \d+ price/.test(document.querySelector("#status").textContent), null, { timeout: 15000 }); await p.waitForTimeout(1500);
-ck("a restaurant saved on the Lime tab appears there", /Antre/.test(await tabs()));
+ck("a restaurant saved on the Lime tab appears there", /Entree/.test(await tabs()));
 // a reload remembers the tab and the filing
 await open();
-ck("after a reload the page is still on Lime", /Lime/.test(await tabs()) && /Antre/.test(await tabs()) && !/Gennaro/.test(await tabs()));
+ck("after a reload the page is still on Lime", /Lime/.test(await tabs()) && /Entree/.test(await tabs()) && !/Gennaro/.test(await tabs()));
 await p.screenshot({ path: process.env.SHOT || "/tmp/lime.png" });
 await p.click('#brands button[data-b="gennaro"]'); await p.waitForTimeout(300);
-ck("back on Gennaro: pizza places only, no Antre/Assorti/Lime", /Gennaro/.test(await tabs()) && !/Antre|Assorti|\bLime\b/.test(await tabs()));
+ck("back on Gennaro: pizza places only, no Entree/Assorti/Lime", /Gennaro/.test(await tabs()) && !/Entree|Assorti|\bLime\b/.test(await tabs()));
 // resetting the rules does not un-file restaurants
 await call(fns.settings, { action: "reset" });
-ck("resetting the rules keeps the Lime filing", (await call(fns.settings, { action: "load" }))[1].settings.limeRestaurants.includes("Antre"));
+ck("resetting the rules keeps the Lime filing", (await call(fns.settings, { action: "load" }))[1].settings.limeRestaurants.includes("Entree"));
 ck("no errors in the page", errs.length === 0); if (errs.length) console.log(errs);
 await b.close(); srv.close(); process.exit(bad ? 1 : 0);
