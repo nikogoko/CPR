@@ -1467,7 +1467,7 @@ function wordCodesRaw(name) {
   return sets;
 }
 // 0 = not alike. Otherwise higher is more alike: the whole name a few letters off, or most words alike (one name's words inside the other's).
-const DISH_TYPES = new Set(["pasta", "salad", "soup", "burger", "sandwich", "risotto", "lasagna", "steak", "sushi", "khinkali", "khachapuri", "shawarma", "hotdog"]);   // a pasta is never a pizza, a salad never a soup
+const DISH_TYPES = new Set(["pasta", "salad", "soup", "burger", "sandwich", "risotto", "lasagna", "steak", "sushi", "khinkali", "khachapuri", "shawarma", "hotdog", "cheesecake", "brownie", "tiramisu"]);   // a pasta is never a pizza, a salad never a soup
 function nameSimilarityRaw(a, b) {
   if (MATCH_LEVEL === "off") return 0;
   const typesOf = (n) => nameWords(n).filter((w) => DISH_TYPES.has(w)), ta = typesOf(a), tb = typesOf(b);
