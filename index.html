@@ -477,6 +477,7 @@ let authToken = sessionStorage.getItem("token") || "";   // session pass from a 
 const authHeaders = () => (authToken ? { "x-session-token": authToken } : { "x-site-password": encodeURIComponent(password) });
 let data = [];          // rows read but not yet sent (shared across devices)
 let history = [];       // saved price history
+let historyLoaded = false;   // false until the saved prices have arrived: the Compare tabs then say "Loading…" instead of "no prices"
 let view = "add";       // "add", the Compare tab, or a restaurant name
 let chosenDate = {};    // restaurant|platform -> date being shown
 let defaultApp = "auto";   // from Settings: "auto", or the app a restaurant opens on
@@ -528,7 +529,7 @@ function backToLogin(msg) {
   session++; clearTimeout(saveTimer); saveTimer = null; fetchStop = true; busy = "";   // stop anything still going
   aiBusy = false; aiSuggestions = []; cmpState = null; $("cmpAIBtn").disabled = false; renderAI();   // a Claude request that was under way is dropped
   delete $("fetchBtn").dataset.running; $("fetchBtn").textContent = "⬇ Fetch prices"; syncButtons();
-  data = []; history = []; links = {}; linksLoaded = false; showBad = false; try { render(); } catch { /* the page is hiding anyway */ }
+  data = []; history = []; historyLoaded = false; links = {}; linksLoaded = false; showBad = false; try { render(); } catch { /* the page is hiding anyway */ }
   $("pw").value = "";
   password = ""; authToken = ""; sessionStorage.removeItem("pw"); sessionStorage.removeItem("token");
   $("app").hidden = true; $("login").hidden = false; $("loginMsg").textContent = msg;
@@ -886,6 +887,7 @@ async function loadHistory() {
     history = all; rebuildLearned(); if (hidden) tellHiddenOnce(hidden);
   }
   catch (e) { setStatus("Could not load saved prices: " + e.message, "err"); }
+  historyLoaded = true;
   if (isRestaurantView() && !restaurantsSaved().includes(view)) view = "add";
   renderTabs(); fillRestaurantSelect(); showView();
 }
@@ -1560,6 +1562,7 @@ function renderCompare() {
   const stop = (msg) => { $("cmpEmpty").textContent = msg; $("cmpEmpty").hidden = false; ["cmpWrap", "cmpLegend", "cmpUnmatched", "cmpHeads", "cmpSimilar", "cmpLinked", "cmpWarn"].forEach((id) => { $(id).hidden = true; }); };
   ["cmpPlat", "cmpHead"].forEach((id) => { $(id).innerHTML = ""; });
   $("cmpRef").innerHTML = ""; $("cmpPick").innerHTML = "";
+  if (!historyLoaded) return stop("Loading…");
   if (names.length < 2) { names.forEach((n) => addOption($("cmpRef"), n, n)); return stop("Save prices for at least two restaurants to compare them."); }
 
   // Your restaurant (Gennaro if there is one), the app, the headline.
@@ -1993,7 +1996,7 @@ function renderLine() {
   const fill = (sel, opts, cur) => { sel.innerHTML = ""; opts.forEach(([v, t]) => addOption(sel, v, t)); sel.value = opts.some(([v]) => v === cur) ? cur : (opts[0] ? opts[0][0] : ""); return sel.value; };
   const empty = (msg) => { $("lnEmpty").hidden = false; $("lnEmpty").textContent = msg; $("lnChart").innerHTML = ""; $("lnLegend").innerHTML = ""; $("lnOthers").innerHTML = ""; };
   const names = [...new Set(history.map((r) => r.restaurant))].sort((a, b) => a.localeCompare(b));
-  if (!names.length) { fill($("lnRef"), [], ""); return empty("No saved prices yet."); }
+  if (!names.length) { fill($("lnRef"), [], ""); return empty(historyLoaded ? "No saved prices yet." : "Loading…"); }
   ln.ref = fill($("lnRef"), names.map((n) => [n, n]), ln.ref || myName(names) || names[0]);
   const plats = PLATFORMS.filter((p) => history.some((r) => r.restaurant === ln.ref && (r.platform || "") === p));
   if (!plats.length) { fill($("lnPlat"), [], ""); return empty(`No saved prices for ${ln.ref} on Glovo or Wolt yet.`); }
