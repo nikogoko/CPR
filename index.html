@@ -1419,7 +1419,7 @@ function normMeasures(text) {
     return ` wt${Math.round(n * 1000)}g `;
   });
 }
-const SERVING_RE = /\(?\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:პერსონა\p{L}*|პერს\.?|persons?|people|pers\.?|servings?|человек|порци\p{L}*)\s*\)?/giu;
+const SERVING_RE = /\(?\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:პერსონა\p{L}*|პერს\.?|persons?|people|pers\.?|servings?|человек|порци\p{L}*|ნაჭერ\p{L}*|slices?|pieces?|pcs)\s*\)?/giu;
 function nameTokens(name) {   // each word as written (w) and in its word-group form (c)
   const raw = normMeasures(String(name ?? "").replace(SERVING_RE, " ").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()).split(/[^\p{L}\p{N}]+/u).filter(Boolean), out = [];
   for (let i = 0; i < raw.length; i++) {
