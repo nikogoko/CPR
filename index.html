@@ -17,6 +17,18 @@
     --ink: #3a2418;    --muted: #7a6552;  --line: #e4d4b4;
     --up: #1f7a2e;     --down: #c62828;  --offer: #8a5200;
   }
+  /* the Lime (cakes) tab: its own colours, taken from Lime's cake photos (cream, berry red, dark chocolate) */
+  body.lime { --sauce: #a3223f; --sauce-dark: #7d1730; --crust: #4a2a20; --crust-dark: #351c15; --cheese: #f2a9b8;
+              --cream: #fbf0ea; --paper: #fffaf7; --ink: #3a2019; --muted: #7a5d54; --line: #ecd3c8; --offer: #8a3a52; }
+  body.lime .band { border-bottom-color: var(--sauce); background-image: linear-gradient(90deg, rgba(163,34,63,.32) 50%, transparent 50%), linear-gradient(rgba(163,34,63,.32) 50%, transparent 50%); }
+  body.lime nav button:not(.active):hover:not(:disabled) { background: #f8e3dc; }
+  .brands { display: flex; gap: 10px; }
+  .brands button { flex: 1; max-width: 230px; background: var(--paper); color: var(--ink); border: 2px solid var(--line); padding: 10px 18px; font-size: 1.05rem; }
+  .brands button:hover:not(:disabled):not(.active) { background: #f6e6c4; }
+  body.lime .brands button:hover:not(:disabled):not(.active) { background: #f8e3dc; }
+  .brands button.active { color: #fff; }
+  .brands button[data-b="gennaro"].active { background: #b8321f; border-color: #b8321f; }
+  .brands button[data-b="lime"].active { background: #a3223f; border-color: #a3223f; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }   /* so display rules below never override the hidden attribute */
   body { margin: 0; background: var(--cream); color: var(--ink); line-height: 1.45;
@@ -198,8 +210,8 @@
 <div class="band"></div>
 <div class="wrap">
 <header class="brand">
-  <h1>🍕 Price Tracker</h1>
-  <p>Fresh menu prices, served daily</p>
+  <h1 id="brandTitle">🍕 Price Tracker</h1>
+  <p id="brandSub">Fresh menu prices, served daily</p>
 </header>
 
 <div class="card" id="login">
@@ -215,6 +227,10 @@
 
 <div id="app" hidden>
   <div class="topbar">
+    <div class="brands" id="brands" role="tablist" aria-label="Which business">
+      <button type="button" data-b="gennaro" role="tab">🍕 Gennaro</button>
+      <button type="button" data-b="lime" role="tab">🍰 Lime</button>
+    </div>
     <div class="dl">
       <select id="dlScope" aria-label="What to download"></select>
       <button class="secondary" id="dlBtn">⬇ Download Excel</button>
@@ -276,6 +292,7 @@
       <div class="row">
         <h2 id="restTitle" style="margin:0"></h2>
         <div class="seg" id="platTabs"></div>
+        <button type="button" class="secondary small" id="moveBrand" style="margin-left:auto"></button>
       </div>
       <div class="row" id="dateRow">
         <label>Date
@@ -608,10 +625,11 @@ function applySettings(st) {
   SAME_SIZE = Object.fromEntries(st.sameSizes.filter((n) => n !== st.normalSize).map((n) => [n, st.normalSize]));
   SMALL_WORDS = st.smallWords; NORMAL_WORDS = st.normalWords;
   applyWordGroups(st.wordGroups);
-  IGNORE_WORDS = new Set((st.ignoreWords || []).map((w) => String(w).toLowerCase())); MY_RESTAURANT = st.myRestaurant || ""; LEARN_BILINGUAL = st.learnBilingual !== false; SET_GV = st.wordGroupsVersion || 0; MATCH_LEVEL = st.matchLevel || "careful";
+  IGNORE_WORDS = new Set((st.ignoreWords || []).map((w) => String(w).toLowerCase())); MY_RESTAURANT = st.myRestaurant || ""; LEARN_BILINGUAL = st.learnBilingual !== false; SET_GV = st.wordGroupsVersion || 0; MATCH_LEVEL = st.matchLevel || "careful"; LIME = st.limeRestaurants || [];
   rebuildLearned();
   defaultApp = st.defaultApp || "auto"; chosenPlatform = {};
   if (isRestaurantView() && !$("app").hidden) renderRestaurant();
+  if (historyLoaded) refreshBrand();   // the Lime/Gennaro filing may have arrived after the prices
   cmp.den = st.percentBase; if ($("cmpDen")) $("cmpDen").value = cmp.den;
   if (typeof renderCompare === "function" && linksLoaded) renderCompare();
 }
@@ -815,7 +833,36 @@ $("pwShow").onclick = () => {   // show or hide what you typed
 };
 $("pw").onkeydown = (e) => { if (e.key === "Enter") $("loginBtn").click(); };
 
-const restaurantsSaved = () => [...new Set(history.map((r) => r.restaurant))].sort((a, b) => a.localeCompare(b));
+/* ---------- two tabs: Gennaro (pizza) and Lime (cakes) ---------- */
+let brand = "gennaro", LIME = [];   // LIME = restaurants filed under the Lime tab (kept on the server); every other restaurant is on the Gennaro tab
+try { if (localStorage.getItem("brand") === "lime") brand = "lime"; } catch { /* no memory: starts on Gennaro */ }
+const isLimeName = (n) => key(n) === "lime" || LIME.some((x) => key(x) === key(n));
+const inBrand = (n) => (brand === "lime") === isLimeName(n);
+const restaurantsSaved = () => [...new Set(history.map((r) => r.restaurant))].filter(inBrand).sort((a, b) => a.localeCompare(b));
+function refreshBrand() {   // colours, title, the two buttons, and the tabs/lists of the chosen business
+  document.body.classList.toggle("lime", brand === "lime");
+  $("brandTitle").textContent = brand === "lime" ? "🍰 Lime cakes" : "🍕 Price Tracker";
+  $("brandSub").textContent = brand === "lime" ? "Fresh cake prices, served daily" : "Fresh menu prices, served daily";
+  document.querySelectorAll("#brands button").forEach((b) => { b.className = b.dataset.b === brand ? "active" : ""; b.setAttribute("aria-selected", b.dataset.b === brand); });
+  if (isRestaurantView() && !restaurantsSaved().includes(view)) view = "add";
+  if (typeof renderTabs === "function" && !$("app").hidden) { renderTabs(); fillRestaurantSelect(); showView(); }
+}
+document.querySelectorAll("#brands button").forEach((b) => { b.onclick = () => {
+  if (b.dataset.b === brand) return;
+  brand = b.dataset.b; try { localStorage.setItem("brand", brand); } catch { /* ignore */ }
+  chosenPlatform = {}; refreshBrand();
+}; });
+async function fileUnder(names, to) {   // names = restaurants; to = "lime" or "gennaro"; saved on the server so every device agrees
+  const { settings } = await api("settings", { action: "brand", names, brand: to });
+  LIME = settings.limeRestaurants || [];
+}
+$("moveBrand").onclick = async () => {
+  const name = view, to = brand === "lime" ? "gennaro" : "lime";
+  $("moveBrand").disabled = true;
+  try { await fileUnder([name], to); refreshBrand(); setStatus(`${name} now lives under ${to === "lime" ? "Lime" : "Gennaro"}.`, "ok"); }
+  catch (e) { setStatus("Could not move it: " + e.message, "err"); }
+  $("moveBrand").disabled = false;
+};
 
 function renderTabs() {
   const nav = $("tabs"); nav.innerHTML = "";
@@ -889,7 +936,7 @@ async function loadHistory() {
   catch (e) { setStatus("Could not load saved prices: " + e.message, "err"); }
   historyLoaded = true;
   if (isRestaurantView() && !restaurantsSaved().includes(view)) view = "add";
-  renderTabs(); fillRestaurantSelect(); showView();
+  refreshBrand(); renderTabs(); fillRestaurantSelect(); showView();
 }
 
 // After saving, make sure the saved rows really show up. If the server has not caught up yet, ask again a few times.
@@ -946,6 +993,7 @@ function renderRestaurant() {
   const name = view;
   const everything = history.filter((r) => r.restaurant === name);
   $("restTitle").textContent = name;
+  $("moveBrand").textContent = brand === "lime" ? "Move to Gennaro" : "Move to Lime"; $("moveBrand").hidden = key(name) === "lime";
 
   // Glovo and Wolt are always offered; any other value (older entries) only if it exists.
   const extra = [...new Set(everything.map((r) => r.platform || ""))].filter((p) => !PLATFORMS.includes(p));
@@ -1230,6 +1278,10 @@ $("saveBtn").onclick = async () => {
   } catch (e) { if (mySession === session) { setStatus(e.message, "err"); if (data.length) persist(); } }   // rows are still here: make sure the server has them too (it empties its copy after the first batch)
   if (mySession !== session) return;
   setBusy("");
+  if (saveOk && justSaved && brand === "lime") {   // saved while on the Lime tab: new restaurants belong to Lime
+    const fresh = [...new Set(justSaved.map((r) => r.restaurant))].filter((n) => !isLimeName(n));
+    if (fresh.length) { try { await fileUnder(fresh, "lime"); } catch (e) { setStatus("Prices saved, but they could not be filed under Lime: " + e.message + " (open the restaurant and press Move to Lime).", "err"); } }
+  }
   if (saveOk && justSaved) { try { await loadHistoryUntilSeen(justSaved); } catch { /* the page refreshes itself next time */ } }   // so the new prices and restaurant appear without a reload
 };
 
@@ -1321,7 +1373,7 @@ function labelParts(label) {   // the parts of a label that says one thing in se
 // What the page has learned from your own data: every bilingual label tells that its parts mean the same, so
 // "სასმელები / drinks" teaches that "drinks" and სასმელები are one thing (a union-find over the keys). Switched on or off in Settings.
 let SET_GV = 0, MY_RESTAURANT = "";
-const isMine = (name) => key(name) === key(MY_RESTAURANT || "Gennaro");   // your own restaurant: a price going UP is bad news (red), going DOWN is good news (green)
+const isMine = (name) => key(name) === key(brand === "lime" ? "Lime" : (MY_RESTAURANT || "Gennaro"));   // your own restaurant: a price going UP is bad news (red), going DOWN is good news (green)
 const myName = (names) => names.find(isMine);
 let LEARNED = new Map(), LEARNED_SCRIPTS = new Map(), LEARN_BILINGUAL = true, IGNORE_WORDS = new Set(), MATCH_LEVEL = "careful";   // MATCH_LEVEL: off | careful | generous
 function rootOf(k) {
@@ -1995,7 +2047,7 @@ function renderLine() {
   clearKeyCaches();
   const fill = (sel, opts, cur) => { sel.innerHTML = ""; opts.forEach(([v, t]) => addOption(sel, v, t)); sel.value = opts.some(([v]) => v === cur) ? cur : (opts[0] ? opts[0][0] : ""); return sel.value; };
   const empty = (msg) => { $("lnEmpty").hidden = false; $("lnEmpty").textContent = msg; $("lnChart").innerHTML = ""; $("lnLegend").innerHTML = ""; $("lnOthers").innerHTML = ""; };
-  const names = [...new Set(history.map((r) => r.restaurant))].sort((a, b) => a.localeCompare(b));
+  const names = restaurantsSaved();
   if (!names.length) { fill($("lnRef"), [], ""); return empty(historyLoaded ? "No saved prices yet." : "Loading…"); }
   ln.ref = fill($("lnRef"), names.map((n) => [n, n]), ln.ref || myName(names) || names[0]);
   const plats = PLATFORMS.filter((p) => history.some((r) => r.restaurant === ln.ref && (r.platform || "") === p));
