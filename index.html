@@ -1265,12 +1265,13 @@ const LARGE_WORDS = ["large", "big", "xl", "family", "giant", "medium", "დი�
 //   singular: -ი (the usual dictionary ending), -ს, -ის, -ით, -ად, -ში, -ზე, -თან, -მა, -ისთვის, -ო, and after a vowel -მ, -თი, -დ
 // A stem always keeps at least 3 letters. Words that are not Georgian are left alone. Verbs and other word types are not handled.
 const GEO_PLURAL = /(ებისთვის|ებისა|ების|ებით|ებად|ებში|ებზე|ებთან|ებმა|ებს|ებო|ები)$/;
+const GEO_ADJECTIVE = /(ურის|ულის|ური|ული|იანი)$/;   // ჰავაური, ვეგეტარიანული, ხაჭოიანი: the describing form of a word
 const GEO_SINGULAR = /(ისთვის|ისთან|ისგან|ისა|ის|ით|ად|ში|ზე|თან|მა|ს|ო|ი)$/;
 const GEO_AFTER_VOWEL = /([აეიოუ])(თი|მ|დ)$/;   // written without a lookbehind: iPhones before iOS 16.4 cannot read those and the whole page would stop
 function geoStem(w) {
   if (!/[\u10d0-\u10ff]/.test(w)) return w;
   const cut = (re, keep = "") => { const x = w.replace(re, keep); return x.length >= 3 && x !== w ? x : null; };
-  return cut(GEO_PLURAL) || cut(GEO_SINGULAR) || cut(GEO_AFTER_VOWEL, "$1") || w;
+  return cut(GEO_PLURAL) || cut(GEO_AFTER_VOWEL, "$1") || cut(GEO_ADJECTIVE) || cut(GEO_SINGULAR) || w;   // after-a-vowel first: სოკოთი is სოკო + თი, not სოკოთ + ი
 }
 
 // Word groups: words that mean the same thing in different languages ("Salads" / სალათი / салаты, "Quattro formaggi" / ოთხი ყველი).
@@ -1282,13 +1283,14 @@ function applyWordGroups(groups) {
     const canon = String(g[0] || "").normalize("NFKC").toLowerCase();
     for (const raw of g) {
       const w = String(raw).normalize("NFKC").toLowerCase();
-      for (const k of [w, geoStem(w)]) if (!m.has(k)) m.set(k, canon);
+      const plain = w.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");   // names are compared without accents, so Russian "й" and "ё" must be found without them too
+      for (const k of [w, geoStem(w), plain, geoStem(plain)]) if (!m.has(k)) m.set(k, canon);
     }
   }
   WORD_MAP = m; clearKeyCaches();
 }
 // A word in its group form. Falls back to the Georgian stem, so plural and singular still match without any group; English plurals (-s, -es) too.
-const canonWord = (w) => WORD_MAP.get(w) || WORD_MAP.get(geoStem(w)) || WORD_MAP.get(w.replace(/es$/, "")) || WORD_MAP.get(w.replace(/s$/, "")) || geoStem(w);
+const canonWord = (w) => WORD_MAP.get(w) || WORD_MAP.get(geoStem(w)) || WORD_MAP.get(w.replace(/es$/, "")) || WORD_MAP.get(w.replace(/s$/, "")) || (/[\u10d0-\u10ff]/.test(w) && WORD_MAP.get(geoStem(w) + "ა")) || geoStem(w);
 
 // The same text letters turned into one short code: Georgian letters become Latin ones, spelling variants are folded together,
 // then vowels and doubled letters are dropped. Margherita / Margarite / მარგარიტა all give "mrgrt".
@@ -1415,8 +1417,9 @@ function normMeasures(text) {
     return ` wt${Math.round(n * 1000)}g `;
   });
 }
+const SERVING_RE = /\(?\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:პერსონა\p{L}*|პერს\.?|persons?|people|pers\.?|servings?|человек|порци\p{L}*)\s*\)?/giu;
 function nameTokens(name) {   // each word as written (w) and in its word-group form (c)
-  const raw = normMeasures(String(name ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()).split(/[^\p{L}\p{N}]+/u).filter(Boolean), out = [];
+  const raw = normMeasures(String(name ?? "").replace(SERVING_RE, " ").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()).split(/[^\p{L}\p{N}]+/u).filter(Boolean), out = [];
   for (let i = 0; i < raw.length; i++) {
     const w = raw[i];
     if (/^\d+(cm|სმ|см|sm)$/.test(w)) continue;                                       // "33სმ"
@@ -1443,7 +1446,7 @@ function levenshtein(a, b) {
   return prev[b.length];
 }
 // How many letters may differ: nothing for very short codes (Pesto / Pasta stay apart), more for longer ones.
-const editLimit = (len, level) => (level === "generous" ? (len >= 9 ? 3 : len >= 6 ? 2 : len >= 4 ? 1 : 0) : level === "careful" ? (len >= 9 ? 2 : len >= 4 ? 1 : 0) : 0);
+const editLimit = (len, level) => (level === "generous" ? (len >= 9 ? 3 : len >= 6 ? 2 : len >= 4 ? 1 : 0) : level === "careful" ? (len >= 13 ? 2 : len >= 9 ? 1 : 0) : 0);
 function nearCode(a, b, level = MATCH_LEVEL) {
   if (!a || !b) return false;
   if (a === b) return true;
@@ -1456,14 +1459,17 @@ function nearCode(a, b, level = MATCH_LEVEL) {
 function wordCodesRaw(name) {
   const parts = labelParts(name), seen = new Set(), sets = [];
   nameTokens(parts ? parts[0] : name).forEach(({ w, c }) => {
-    const codes = [...new Set([canonKey(phraseKey([c])), phraseKey([w])].filter(Boolean))], id = codes.join("|");
-    if (codes.length && !seen.has(id)) { seen.add(id); sets.push(codes); }
+    const codes = [...new Set([canonKey(phraseKey([c])), phraseKey([w])].filter(Boolean))];
+    if (codes.length && !codes.some((x) => seen.has(x))) { codes.forEach((x) => seen.add(x)); sets.push(codes); }   // "Teddy bear cake": teddy and bear are one word (bear)
   });
   return sets;
 }
 // 0 = not alike. Otherwise higher is more alike: the whole name a few letters off, or most words alike (one name's words inside the other's).
+const DISH_TYPES = new Set(["pasta", "salad", "soup", "burger", "sandwich", "risotto", "lasagna", "steak", "sushi", "khinkali", "khachapuri", "shawarma", "hotdog"]);   // a pasta is never a pizza, a salad never a soup
 function nameSimilarityRaw(a, b) {
   if (MATCH_LEVEL === "off") return 0;
+  const typesOf = (n) => nameWords(n).filter((w) => DISH_TYPES.has(w)), ta = typesOf(a), tb = typesOf(b);
+  if ((ta.length || tb.length) && !(ta.some((t) => tb.includes(t)))) return 0;   // one of them names a kind of dish the other does not
   const ka = nameKey(a), kb = nameKey(b);
   if (ka && kb && ka !== kb && nearCode(ka, kb)) return 0.9 - levenshtein(ka, kb) / (Math.max(ka.length, kb.length) * 10);
   const A = wordCodes(a), B = wordCodes(b);
